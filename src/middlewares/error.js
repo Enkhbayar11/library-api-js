@@ -14,5 +14,10 @@ export function errorHandler(error, req, res, next) {
     return res.status(400).json({ message: "Invalid JSON body" });
   }
 
+  // Seminar 9: throw { status: 400, message } → тэр status-аар буцаана
+  if (error.status) {
+    return res.status(error.status).json({ message: error.message });
+  }
+
   res.status(500).json({ message: "Internal server error" });
 }

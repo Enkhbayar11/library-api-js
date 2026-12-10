@@ -10,8 +10,11 @@ function parseId(req, res) {
 }
 
 // GET /authors — зохиолч бүрийн номын тоотой
+// Бие даалт 3: ?q=сар → нэрээр хайна
 export async function getAuthors(req, res) {
+  const q = req.query.q;
   const authors = await prisma.author.findMany({
+    where: q ? { name: { contains: q, mode: "insensitive" } } : undefined,
     include: { _count: { select: { books: true } } },
     orderBy: { id: "asc" },
   });

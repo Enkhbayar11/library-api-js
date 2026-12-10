@@ -1,4 +1,4 @@
-# Library API — Seminar 1–6
+# Library API — Seminar 1–9
 
 Express 5 + Prisma 6 + PostgreSQL. Seminar 1-ээс 6 хүртэлх бүх даалгавар **нэг төсөлд**.
 
@@ -20,7 +20,7 @@ npm run dev
 |---|---|
 | `npm run dev` | Серверийг асаана (http://localhost:3000) |
 | `npm run practice` | Seminar 2-ын JS дасгалуудыг ажиллуулна |
-| `npm run seed` | Бат, Сараа + 3 ном оруулна |
+| `npm run seed` | Бат, Сараа, Болд + 9 ном оруулна |
 | `npx prisma studio` | Өгөгдлийг хөтөч дээр харна |
 
 ## Бүтэц
@@ -30,7 +30,7 @@ library-api-js/
 ├─ prisma/
 │  ├─ schema.prisma            Author 1→N Book                     (S5, S6)
 │  ├─ migrations/
-│  └─ seed.js                  Бат, Сараа + 3 ном                  (S6)
+│  └─ seed.js                  3 зохиолч + 9 ном                   (S6, S9)
 ├─ src/
 │  ├─ app.js                   middleware дараалал, /, /health, /profile,
 │  │                           /about, /students, /courses         (S1, S3, S4)
@@ -59,12 +59,13 @@ library-api-js/
 | GET /profile | 200 (password-гүй) | 1 |
 | GET /about, /students, /courses | 200 | 1 |
 | GET /books, GET /books?q=node | 200, ном бүр `author`-тай | 2, 5, 6 |
+| GET /books?authorId=&available=&author=&minPrice=&maxPrice=&ids=&sort=&order= | 200, `authorId=abc` → 400 | 9 |
 | GET /books/search?q=node | 200 | 4 |
 | GET /books/:id | 200 / 404, `abc` → 400 | 1, 2, 5 |
 | POST /books `{ title, price, authorId }` | 201 / 400 | 3, 5, 6 |
 | PATCH /books/:id | 200 / 404 | 3, 5 |
 | DELETE /books/:id | 204 / 404 | 3, 5 |
-| GET /authors | 200 (`_count`) | 6 |
+| GET /authors, GET /authors?q=сар | 200 (`_count`) | 6, 9 |
 | GET /authors/:id | 200 / 404 | 6 |
 | POST /authors `{ name, email }` | 201 / 409 | 6 |
 | GET /authors/:id/books | 200 / 404 | 6 |
@@ -502,5 +503,78 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/books -ContentType "ap
 | `Foreign key constraint failed` (P2003) | Байхгүй `authorId`-тэй ном | Байгаа author-ийн id ашиглах → 400 буцаана |
 | `Unknown argument include` | `include`-ийг дэмждэггүй функцэд (`createMany`) эсвэл `where` дотор бичсэн / relation нэр буруу | `findMany({ include: { author: true } })` |
 | Migration алдаа: `Added the required column authorId without a default value` | Хуучин номуудад authorId байхгүй | `npx prisma migrate reset` |
+
+---
+
+## Seminar 9 — Шүүлтүүртэй API (шүүх, хайх, эрэмбэлэх)
+
+### 1. Seed: 9 ном, 3 зохиолч
+
+`prisma/seed.js`-д Болд зохиолч болон 6 ном нэмсэн. Дараа нь `npm run seed` ажиллуулна.
+
+### 2. `buildWhere` ба `buildOrderBy`
+
+`src/controllers/books.controller.js`-ийн дээд хэсэгт бичсэн, `list` (GET /books) дотор ашиглана:
+
+```js
+const books = await prisma.book.findMany({
+  where: buildWhere(req.query),
+  orderBy: buildOrderBy(req.query),
+  include: { author: true },
+});
+```
+
+| Query | Prisma `where` |
+|---|---|
+| `?authorId=3` | `{ authorId: 3 }` |
+| `?available=false` | `{ isAvailable: false }` |
+| `?q=node` | `{ title: { contains: "node", mode: "insensitive" } }` |
+| `?author=сараа` | `{ author: { name: { contains: "сараа", mode: "insensitive" } } }` |
+| `?minPrice=60000` | `{ price: { gte: 60000 } }` |
+| `?maxPrice=40000` | `{ price: { lte: 40000 } }` |
+| `?ids=1,3,5` | `{ id: { in: [1, 3, 5] } }` (бие даалт) |
+
+`buildOrderBy` нь зөвхөн `title`, `price`, `createdAt`-ийг зөвшөөрнө (allowlist). Өөр утга ирвэл `createdAt`-аар эрэмбэлнэ.
+
+### 3. Шалгах
+
+| Хүсэлт | Хариу |
+|---|---|
+| GET /books | 9 ном |
+| GET /books?authorId=`<Болдын id>` | 3 ном |
+| GET /books?available=false | 2 ном |
+| GET /books?q=node | 3 ном |
+| GET /books?author=сараа | 3 ном |
+| GET /books?q=prisma&author=болд | Prisma Relations |
+| GET /books?maxPrice=40000 | 3 ном |
+| GET /books?minPrice=60000 | 2 ном |
+| GET /books?sort=price&order=asc | хямдаас үнэтэй рүү |
+| GET /books?sort=price&order=desc | үнэтэйгээс хямд руу |
+| GET /books?sort=password | алдаа өгөхгүй, `createdAt`-аар |
+| GET /books?available=true&sort=title&order=asc | 7 ном, нэрээр |
+| GET /books?author=бат&maxPrice=50000 | Node.js Basics |
+| GET /books?authorId=abc | **400** `authorId тоо байх ёстой` (500 биш) |
+| GET /books?minPrice=xyz | **400** |
+
+### 4. Бие даалт
+
+| # | Даалгавар | Хариу |
+|---|---|---|
+| 1 | `?ids=1,3,5` | `"1,3,5".split(",").map(...)` → `{ id: { in: [...] } }` |
+| 2 | `?sort=-price` → desc, `?sort=price` → asc | `-`-ээр эхэлбэл таслаад `desc` |
+| 3 | `GET /authors?q=сар` | Зохиолчийн нэрээр хайна → Сараа |
+
+### 5. 400 алдаа
+
+`buildWhere` дотор `throw { status: 400, message }` шиднэ. Express 5 async алдааг өөрөө барьдаг тул `errorHandler` руу очно. `errorHandler` нь `error.status`-ыг уншиж тэр status-аар хариу буцаана.
+
+### 6. Алдаа ба шийдэл
+
+| Алдаа | Шалтгаан |
+|---|---|
+| `Expected Int, provided NaN` | `Number()`-ийн өмнө шалгаагүй |
+| `Unknown argument mode` | `contains`-гүйгээр `mode` бичсэн |
+| `Invalid value for orderBy` | `sort`-ыг allowlist-ээр шүүгээгүй |
+| `available=false` ажиллахгүй | `=== "true"` биш, зөвхөн `if (query.available)` бичсэн |
 
 ---

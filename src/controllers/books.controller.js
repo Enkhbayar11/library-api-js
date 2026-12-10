@@ -10,13 +10,78 @@ function parseId(req, res) {
   return id;
 }
 
-// GET /books   (?q=node байвал гарчгаар хайна, том жижиг үсэг хамаагүй)
+// Seminar 9: query-ийн тоог шалгана. "abc" бол Prisma руу NaN явуулахгүй, 400 шиднэ.
+function toNumber(value, name) {
+  const n = Number(value);
+  if (Number.isNaN(n)) {
+    throw { status: 400, message: `${name} тоо байх ёстой` };
+  }
+  return n;
+}
+
+// Seminar 9: ?authorId, ?available, ?q, ?author, ?minPrice, ?maxPrice, ?ids
+function buildWhere(query) {
+  const where = {};
+
+  if (query.authorId) {
+    where.authorId = toNumber(query.authorId, "authorId");
+  }
+  if (query.available) {
+    where.isAvailable = query.available === "true";
+  }
+
+  // Хайлт: гарчиг болон зохиолчийн нэрээр, том жижиг үсэг хамаагүй
+  if (query.q) {
+    where.title = { contains: query.q, mode: "insensitive" };
+  }
+  if (query.author) {
+    where.author = {
+      name: { contains: query.author, mode: "insensitive" },
+    };
+  }
+
+  // Үнийн хүрээ: gte = их буюу тэнцүү, lte = бага буюу тэнцүү
+  const price = {};
+  if (query.minPrice) price.gte = toNumber(query.minPrice, "minPrice");
+  if (query.maxPrice) price.lte = toNumber(query.maxPrice, "maxPrice");
+  if (Object.keys(price).length > 0) {
+    where.price = price;
+  }
+
+  // Бие даалт 1: ?ids=1,3,5 → { id: { in: [1, 3, 5] } }
+  if (query.ids) {
+    where.id = { in: query.ids.split(",").map((s) => toNumber(s, "ids")) };
+  }
+
+  return where;
+}
+
+// Seminar 9: ?sort=price&order=asc
+// Бие даалт 2: ?sort=-price → desc, ?sort=price → asc
+function buildOrderBy(query) {
+  const allowed = ["title", "price", "createdAt"]; // allowlist: ?sort=password алдаа өгөхгүй
+  let sort = String(query.sort ?? "");
+  let order = query.order === "asc" ? "asc" : "desc";
+
+  if (sort.startsWith("-")) {
+    sort = sort.slice(1);
+    order = "desc";
+  } else if (sort && !query.order) {
+    order = "asc";
+  }
+
+  if (!allowed.includes(sort)) {
+    sort = "createdAt";
+  }
+  return { [sort]: order };
+}
+
+// GET /books — шүүх, хайх, эрэмбэлэх
 export async function list(req, res) {
-  const q = req.query.q;
   const books = await prisma.book.findMany({
-    where: q ? { title: { contains: String(q), mode: "insensitive" } } : undefined,
+    where: buildWhere(req.query),
+    orderBy: buildOrderBy(req.query),
     include: { author: true },
-    orderBy: { id: "asc" },
   });
   res.json(books);
 }
